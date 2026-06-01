@@ -26,6 +26,8 @@ go.work
 *.swp
 *.swo
 *~
+.devenv/
+.direnv/
 
 # OS
 .DS_Store

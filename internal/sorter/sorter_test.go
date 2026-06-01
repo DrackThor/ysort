@@ -159,10 +159,11 @@ func TestSortYAMLWithOptions_ListSortKeys(t *testing.T) {
     - name: nv.ui-ingress-0
       action: allow
 `
+	const nameKey = "name"
 	opts := Options{
 		ListSortKeys: map[string]string{
-			"spec.egress":  "name",
-			"spec.ingress": "name",
+			"spec.egress":  nameKey,
+			"spec.ingress": nameKey,
 		},
 	}
 	result, err := SortYAMLWithOptions([]byte(input), opts)
