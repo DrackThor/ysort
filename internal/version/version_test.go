@@ -2,6 +2,12 @@ package ysortversion
 
 import "testing"
 
+const (
+	testTag       = "v1.2.3"
+	testCommit    = "abc1234"
+	testLocalWant = "v1.2.3-local.abc1234"
+)
+
 func TestFormatLocalVersion(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -11,19 +17,19 @@ func TestFormatLocalVersion(t *testing.T) {
 	}{
 		{
 			name:   "tag and commit",
-			tag:    "v1.2.3",
-			commit: "abc1234",
-			want:   "v1.2.3-local.abc1234",
+			tag:    testTag,
+			commit: testCommit,
+			want:   testLocalWant,
 		},
 		{
 			name:   "missing tag falls back",
 			tag:    "",
-			commit: "abc1234",
+			commit: testCommit,
 			want:   "v0.0.0-local.abc1234",
 		},
 		{
 			name:   "missing commit falls back",
-			tag:    "v1.2.3",
+			tag:    testTag,
 			commit: "",
 			want:   "v1.2.3-local.unknown",
 		},
@@ -31,7 +37,7 @@ func TestFormatLocalVersion(t *testing.T) {
 			name:   "trims whitespace",
 			tag:    " v1.2.3 ",
 			commit: " abc1234 ",
-			want:   "v1.2.3-local.abc1234",
+			want:   testLocalWant,
 		},
 	}
 
