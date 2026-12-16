@@ -5,6 +5,7 @@ A command-line tool written in Go that sorts YAML files alphabetically by their 
 ## Features
 
 - Sort YAML files **recursively** by keys (every mapping level, including inside lists)
+- Sort every document in **multi-document** files (separated by `---`), keeping the document order
 - Optional **Kubernetes manifest** mode (`-k`): root keys in fixed order (`apiVersion`, `kind`, `metadata`, `spec`, …), rest alphabetical
 - **Config file** (`-c`): sort lists of objects by a specific key (e.g. `spec.egress` by `name`) for stable, deterministic order
 - Preserve YAML comments and keep them attached to their associated key/list item after sorting

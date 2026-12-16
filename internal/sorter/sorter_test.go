@@ -235,3 +235,62 @@ func TestSortYAML_PreservesMultilineCommentBlockWithBlankLines(t *testing.T) {
 		t.Fatalf("sort should remain idempotent with comment blocks")
 	}
 }
+
+func TestSortYAML_MultiDocument(t *testing.T) {
+	tests := []struct {
+		name     string
+		input    string
+		opts     Options
+		expected string
+		wantErr  bool
+	}{
+		{
+			name:     "sorts and keeps every document in order",
+			input:    "b: 1\na: 2\n---\nd: 1\nc: 2\n---\nf: 1\ne: 2\n",
+			expected: "a: 2\nb: 1\n---\nc: 2\nd: 1\n---\ne: 2\nf: 1\n",
+		},
+		{
+			name:     "applies K8s root order to every document",
+			input:    "kind: A\napiVersion: v1\n---\ndata: {}\nmetadata: {}\nkind: B\napiVersion: v1\n",
+			opts:     Options{K8sRoot: true},
+			expected: "apiVersion: v1\nkind: A\n---\napiVersion: v1\nkind: B\nmetadata: {}\ndata: {}\n",
+		},
+		{
+			name:     "keeps comments with their key in later documents",
+			input:    "b: 1\na: 2\n---\nd: 1\n# about c\nc: 2\n",
+			expected: "a: 2\nb: 1\n---\n# about c\nc: 2\nd: 1\n",
+		},
+		{
+			name:     "does not copy a comment below the separator to the previous document",
+			input:    "a: 1\n---\n# Source: b.yaml\n\nc: 2\n",
+			expected: "a: 1\n---\n# Source: b.yaml\n#\nc: 2\n",
+		},
+		{
+			name:     "keeps a trailing comment above the separator",
+			input:    "a: 1\n# same\n---\n# same\n\nc: 2\n",
+			expected: "a: 1\n\n# same\n---\n# same\n#\nc: 2\n",
+		},
+		{
+			name:    "fails when a later document is invalid",
+			input:   "a: 1\n---\nb: [unclosed\n",
+			wantErr: true,
+		},
+		{
+			name:    "fails on empty input",
+			input:   "",
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := SortYAMLWithOptions([]byte(tt.input), tt.opts)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("SortYAMLWithOptions() error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if string(got) != tt.expected {
+				t.Errorf("got:\n%s\nwant:\n%s", got, tt.expected)
+			}
+		})
+	}
+}

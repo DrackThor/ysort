@@ -1,7 +1,10 @@
 package sorter
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
+	"io"
 	"sort"
 	"strings"
 
@@ -35,27 +38,71 @@ func SortYAMLK8s(data []byte) ([]byte, error) {
 	return SortYAMLWithOptions(data, Options{K8sRoot: true})
 }
 
-// SortYAMLWithOptions sorts a YAML document using the given options (K8s root order,
-// and optional list sort keys from a config file).
+// SortYAMLWithOptions sorts every document in a YAML stream using the given options
+// (K8s root order, and optional list sort keys from a config file). Document order is kept.
 func SortYAMLWithOptions(data []byte, opts Options) ([]byte, error) {
-	var node yaml.Node
-	if err := yaml.Unmarshal(data, &node); err != nil {
-		return nil, fmt.Errorf("failed to unmarshal YAML: %w", err)
-	}
-
-	if node.Kind != yaml.DocumentNode || len(node.Content) == 0 {
-		return nil, fmt.Errorf("invalid YAML document")
-	}
-
-	root := node.Content[0]
-	normalizeLeadingComments(root, data)
-	sortNodeWithPath(root, nil, opts)
-
-	result, err := yaml.Marshal(&node)
+	docs, err := decodeDocuments(data)
 	if err != nil {
+		return nil, err
+	}
+	removeMisattachedFootComments(docs, data)
+
+	var buf bytes.Buffer
+	encoder := yaml.NewEncoder(&buf)
+	for _, doc := range docs {
+		root := doc.Content[0]
+		normalizeLeadingComments(root, data)
+		sortNodeWithPath(root, nil, opts)
+		if err := encoder.Encode(doc); err != nil {
+			return nil, fmt.Errorf("failed to marshal YAML: %w", err)
+		}
+	}
+	if err := encoder.Close(); err != nil {
 		return nil, fmt.Errorf("failed to marshal YAML: %w", err)
 	}
-	return result, nil
+	return buf.Bytes(), nil
+}
+
+func decodeDocuments(data []byte) ([]*yaml.Node, error) {
+	decoder := yaml.NewDecoder(bytes.NewReader(data))
+	var docs []*yaml.Node
+	for {
+		var node yaml.Node
+		err := decoder.Decode(&node)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, fmt.Errorf("failed to unmarshal YAML: %w", err)
+		}
+		if node.Kind != yaml.DocumentNode || len(node.Content) == 0 {
+			return nil, fmt.Errorf("invalid YAML document")
+		}
+		docs = append(docs, &node)
+	}
+	if len(docs) == 0 {
+		return nil, fmt.Errorf("invalid YAML document")
+	}
+	return docs, nil
+}
+
+// removeMisattachedFootComments drops foot comments that yaml.v3 takes from below the
+// next "---". normalizeLeadingComments attaches them to the next document instead.
+func removeMisattachedFootComments(docs []*yaml.Node, data []byte) {
+	lines := strings.Split(string(data), "\n")
+	for i := 0; i < len(docs)-1; i++ {
+		foot := docs[i].FootComment
+		next := docs[i+1]
+		root := next.Content[0]
+		if foot == "" || len(root.Content) == 0 {
+			continue
+		}
+		aboveSeparator := extractLeadingCommentBlock(lines, next.Line)
+		belowSeparator := extractLeadingCommentBlock(lines, root.Line)
+		if strings.HasPrefix(belowSeparator, foot) && !strings.Contains(aboveSeparator, foot) {
+			docs[i].FootComment = ""
+		}
+	}
 }
 
 // sortNodeWithPath recursively sorts the tree. path is the dot-separated path from
