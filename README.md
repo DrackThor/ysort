@@ -150,6 +150,13 @@ When keys or list items move due to sorting, their comments move with them.
 
 See [EXAMPLES.md](EXAMPLES.md) for comment-preservation examples.
 
+### Anchors and aliases
+
+An alias (`*base`) must come after its anchor (`&base`).
+If sorting would break that, `ysort` stops with an error and writes nothing.
+Where the file format allows it, rename the key that holds the anchor so it sorts first (e.g. `.base` in GitLab CI).
+Docker Compose only allows `x-*` keys for this, which sort after `services`, so such files cannot be sorted.
+
 ### Help
 
 Display help information:

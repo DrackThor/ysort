@@ -320,3 +320,55 @@ func TestSortYAML_DoesNotDuplicateListItemComments(t *testing.T) {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
 }
+
+func TestSortYAML_Anchors(t *testing.T) {
+	tests := []struct {
+		name    string
+		input   string
+		wantErr string
+	}{
+		{
+			name:  "alias before anchor in input",
+			input: "b: *x\na: &x 1\n",
+			// Already invalid in the input: the parser rejects it.
+			wantErr: "unknown anchor",
+		},
+		{
+			name:  "valid order after sorting",
+			input: "a: &x\n  k: 1\nc: *x\nb: *x\n",
+		},
+		{
+			name:    "alias moved before its anchor",
+			input:   "x-base: &base\n  k: 1\napp:\n  <<: *base\n",
+			wantErr: `alias "*base" (line 4)`,
+		},
+		{
+			name:    "alias would point to a redefined anchor",
+			input:   "a: &x 1\nz: *x\nb: &x 2\n",
+			wantErr: `alias "*x" (line 2)`,
+		},
+		{
+			name:    "checks later documents",
+			input:   "a: 1\n---\nb: &x 1\na: *x\n",
+			wantErr: `alias "*x" (line 4)`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := SortYAML([]byte(tt.input))
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("SortYAML() = %q, error = %v, want error containing %q", got, err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("SortYAML() error = %v", err)
+			}
+			if _, err := SortYAML(got); err != nil {
+				t.Errorf("output cannot be read again: %v", err)
+			}
+		})
+	}
+}

@@ -49,10 +49,14 @@ func SortYAMLWithOptions(data []byte, opts Options) ([]byte, error) {
 
 	var buf bytes.Buffer
 	encoder := yaml.NewEncoder(&buf)
+	anchors := make(map[string]*yaml.Node)
 	for _, doc := range docs {
 		root := doc.Content[0]
 		normalizeLeadingComments(root, data)
 		sortNodeWithPath(root, nil, opts)
+		if err := checkAliases(root, anchors); err != nil {
+			return nil, err
+		}
 		if err := encoder.Encode(doc); err != nil {
 			return nil, fmt.Errorf("failed to marshal YAML: %w", err)
 		}
@@ -61,6 +65,29 @@ func SortYAMLWithOptions(data []byte, opts Options) ([]byte, error) {
 		return nil, fmt.Errorf("failed to marshal YAML: %w", err)
 	}
 	return buf.Bytes(), nil
+}
+
+// checkAliases walks the sorted tree in output order and fails if an alias would no
+// longer resolve to its original anchor. anchors maps each name to its latest definition.
+func checkAliases(node *yaml.Node, anchors map[string]*yaml.Node) error {
+	if node.Kind == yaml.AliasNode {
+		if anchors[node.Value] != node.Alias {
+			return fmt.Errorf(
+				"sorting would separate alias \"*%s\" (line %d) from its anchor \"&%s\" (line %d): "+
+					"rename the keys so the anchor sorts before the alias",
+				node.Value, node.Line, node.Value, node.Alias.Line)
+		}
+		return nil
+	}
+	if node.Anchor != "" {
+		anchors[node.Anchor] = node
+	}
+	for _, child := range node.Content {
+		if err := checkAliases(child, anchors); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func decodeDocuments(data []byte) ([]*yaml.Node, error) {
