@@ -1,0 +1,36 @@
+kind: ClusterRole
+apiVersion: rbac.authorization.k8s.io/v1
+rules:
+  # read-only access to workloads
+  - verbs: ["get", "list", "watch"]
+    resources: ["pods", "pods/log"]
+    apiGroups: [""]
+  # allow scaling, but not editing
+  - verbs:
+      - update
+      - patch
+    resources:
+      - deployments/scale
+    apiGroups:
+      - apps
+metadata:
+  name: workload-viewer
+  labels:
+    rbac.authorization.k8s.io/aggregate-to-view: "true"
+    app.kubernetes.io/managed-by: helm
+---
+kind: ClusterRoleBinding
+apiVersion: rbac.authorization.k8s.io/v1
+subjects:
+  - kind: Group
+    name: platform-team
+    apiGroup: rbac.authorization.k8s.io
+  - namespace: monitoring
+    name: prometheus
+    kind: ServiceAccount
+roleRef:
+  name: workload-viewer
+  kind: ClusterRole
+  apiGroup: rbac.authorization.k8s.io
+metadata:
+  name: workload-viewer
