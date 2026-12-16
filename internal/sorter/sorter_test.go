@@ -294,3 +294,29 @@ func TestSortYAML_MultiDocument(t *testing.T) {
 		})
 	}
 }
+
+func TestSortYAML_DoesNotDuplicateListItemComments(t *testing.T) {
+	input := `rules:
+  # first rule
+  - verbs: ["get", "list"]
+    groups: [""]
+  # second rule
+  - verbs: [update]
+    groups: [apps]
+`
+	want := `rules:
+    # first rule
+    - groups: [""]
+      verbs: ["get", "list"]
+    # second rule
+    - groups: [apps]
+      verbs: [update]
+`
+	got, err := SortYAML([]byte(input))
+	if err != nil {
+		t.Fatalf("SortYAML() error = %v", err)
+	}
+	if string(got) != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}

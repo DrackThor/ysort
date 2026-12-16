@@ -228,33 +228,35 @@ func rebuildMappingContent(node *yaml.Node, pairs []kvPair) {
 // comment block.
 func normalizeLeadingComments(node *yaml.Node, data []byte) {
 	lines := strings.Split(string(data), "\n")
-	normalizeNodeLeadingComments(node, lines)
+	normalizeNodeLeadingComments(node, lines, make(map[int]bool))
 }
 
-func normalizeNodeLeadingComments(node *yaml.Node, lines []string) {
+// claimed holds source lines whose leading comment already has an owner. Nodes can share
+// a line (a list item and its first key), so only the outermost one gets the comment.
+func normalizeNodeLeadingComments(node *yaml.Node, lines []string, claimed map[int]bool) {
 	if node == nil {
 		return
 	}
 
 	switch node.Kind {
 	case yaml.MappingNode:
-		normalizeMappingLeadingComments(node, lines)
+		normalizeMappingLeadingComments(node, lines, claimed)
 		for i := 1; i < len(node.Content); i += 2 {
-			normalizeNodeLeadingComments(node.Content[i], lines)
+			normalizeNodeLeadingComments(node.Content[i], lines, claimed)
 		}
 	case yaml.SequenceNode:
-		normalizeSequenceLeadingComments(node, lines)
+		normalizeSequenceLeadingComments(node, lines, claimed)
 		for _, item := range node.Content {
-			normalizeNodeLeadingComments(item, lines)
+			normalizeNodeLeadingComments(item, lines, claimed)
 		}
 	case yaml.DocumentNode:
 		for _, child := range node.Content {
-			normalizeNodeLeadingComments(child, lines)
+			normalizeNodeLeadingComments(child, lines, claimed)
 		}
 	}
 }
 
-func normalizeMappingLeadingComments(node *yaml.Node, lines []string) {
+func normalizeMappingLeadingComments(node *yaml.Node, lines []string, claimed map[int]bool) {
 	if node.Kind != yaml.MappingNode || len(node.Content)%2 != 0 {
 		return
 	}
@@ -262,7 +264,7 @@ func normalizeMappingLeadingComments(node *yaml.Node, lines []string) {
 	headComments := make([]string, 0, len(node.Content)/2)
 	for i := 0; i < len(node.Content); i += 2 {
 		key := node.Content[i]
-		head := extractLeadingCommentBlock(lines, key.Line)
+		head := claimLeadingCommentBlock(lines, key.Line, claimed)
 		headComments = append(headComments, head)
 		if head != "" {
 			key.HeadComment = head
@@ -279,14 +281,14 @@ func normalizeMappingLeadingComments(node *yaml.Node, lines []string) {
 	}
 }
 
-func normalizeSequenceLeadingComments(node *yaml.Node, lines []string) {
+func normalizeSequenceLeadingComments(node *yaml.Node, lines []string, claimed map[int]bool) {
 	if node.Kind != yaml.SequenceNode {
 		return
 	}
 
 	headComments := make([]string, 0, len(node.Content))
 	for _, item := range node.Content {
-		head := extractLeadingCommentBlock(lines, item.Line)
+		head := claimLeadingCommentBlock(lines, item.Line, claimed)
 		headComments = append(headComments, head)
 		if head != "" {
 			item.HeadComment = head
@@ -299,6 +301,14 @@ func normalizeSequenceLeadingComments(node *yaml.Node, lines []string) {
 		}
 		node.Content[i].FootComment = ""
 	}
+}
+
+func claimLeadingCommentBlock(lines []string, line int, claimed map[int]bool) string {
+	if claimed[line] {
+		return ""
+	}
+	claimed[line] = true
+	return extractLeadingCommentBlock(lines, line)
 }
 
 func extractLeadingCommentBlock(lines []string, line int) string {
