@@ -5,6 +5,7 @@ A command-line tool written in Go that sorts YAML files alphabetically by their 
 ## Features
 
 - Sort YAML files **recursively** by keys (every mapping level, including inside lists)
+- Sort every document in **multi-document** files (separated by `---`), keeping the document order
 - Optional **Kubernetes manifest** mode (`-k`): root keys in fixed order (`apiVersion`, `kind`, `metadata`, `spec`, …), rest alphabetical
 - **Config file** (`-c`): sort lists of objects by a specific key (e.g. `spec.egress` by `name`) for stable, deterministic order
 - Preserve YAML comments and keep them attached to their associated key/list item after sorting
@@ -148,6 +149,76 @@ An example config is in the repo: [.ysort.example.yaml](.ysort.example.yaml). Fo
 When keys or list items move due to sorting, their comments move with them.
 
 See [EXAMPLES.md](EXAMPLES.md) for comment-preservation examples.
+
+### IDE integration (external command)
+
+Run `ysort` on the open file from your IDE, without a plugin.
+The examples use `-k` for Kubernetes manifests; drop it for plain alphabetical order.
+
+If the IDE cannot find `ysort`, use the absolute path printed by `which ysort`.
+
+#### JetBrains IDEs (IntelliJ IDEA, GoLand, PyCharm, …)
+
+1. Open **Settings | Tools | External Tools** and click **Add**.
+2. Fill in the dialog:
+
+   | Field             | Value                                                   |
+   |-------------------|---------------------------------------------------------|
+   | Name              | `ysort`                                                 |
+   | Program           | Absolute path to `ysort`, e.g. `/usr/local/bin/ysort`   |
+   | Arguments         | `-k -i "$FilePath$"`                                    |
+   | Working directory | `$FileDir$`                                             |
+
+3. Under **Advanced Options**, enable **Synchronize files after execution** so the editor reloads the sorted file.
+
+Save the file, then run the tool in one of these ways:
+
+- **Menu:** **Tools | External Tools | ysort**
+- **Right-click:** the file in the Project tool window, then **External Tools | ysort**
+- **Shortcut:** assign one in **Settings | Keymap**, under **External Tools**
+
+#### VS Code
+
+1. Run **Tasks: Open User Tasks** from the Command Palette and add the task (available in all workspaces):
+
+   ```json
+   {
+     "version": "2.0.0",
+     "tasks": [
+       {
+         "label": "ysort",
+         "type": "process",
+         "command": "ysort",
+         "args": ["-k", "-i", "${file}"],
+         "presentation": { "reveal": "silent" },
+         "problemMatcher": []
+       }
+     ]
+   }
+   ```
+
+2. Optionally run **Preferences: Open Keyboard Shortcuts (JSON)** and bind a key to it:
+
+   ```json
+   [
+     {
+       "key": "ctrl+alt+y",
+       "command": "workbench.action.tasks.runTask",
+       "args": "ysort",
+       "when": "editorLangId == yaml"
+     }
+   ]
+   ```
+
+Save the file, then press the shortcut or run **Tasks: Run Task** and pick `ysort`.
+VS Code cannot add tasks to the right-click menu without an extension.
+
+### Anchors and aliases
+
+An alias (`*base`) must come after its anchor (`&base`).
+If sorting would break that, `ysort` stops with an error and writes nothing.
+Where the file format allows it, rename the key that holds the anchor so it sorts first (e.g. `.base` in GitLab CI).
+Docker Compose only allows `x-*` keys for this, which sort after `services`, so such files cannot be sorted.
 
 ### Help
 

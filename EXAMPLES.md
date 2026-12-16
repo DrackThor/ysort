@@ -426,6 +426,35 @@ The list is sorted by `name`, and each comment stays with its original list item
 
 ---
 
+## 10. Multi-document files
+
+Each document (separated by `---`) is sorted on its own; the document order is kept.
+All flags apply to every document.
+
+**Before**
+
+```yaml
+kind: Namespace
+apiVersion: v1
+---
+kind: ConfigMap
+apiVersion: v1
+```
+
+**Command:** `ysort -k file.yaml`
+
+**After**
+
+```yaml
+apiVersion: v1
+kind: Namespace
+---
+apiVersion: v1
+kind: ConfigMap
+```
+
+---
+
 ## Config file reference
 
 | Field  | Meaning                                                                                                                       |

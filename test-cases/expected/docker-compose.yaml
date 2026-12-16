@@ -1,0 +1,32 @@
+networks:
+    default:
+        driver: bridge
+        name: shop-dev
+# local development stack
+services:
+    # primary database
+    db:
+        environment:
+            POSTGRES_DB: shop
+            # local only, never use in production
+            POSTGRES_PASSWORD: example
+            POSTGRES_USER: shop
+        healthcheck:
+            interval: 10s
+            retries: 5
+            test: ["CMD-SHELL", "pg_isready -U shop"]
+        image: postgres:17
+        volumes:
+            - db-data:/var/lib/postgresql/data
+    web:
+        command: >
+            nginx -g 'daemon off;'
+
+        depends_on:
+            db:
+                condition: service_healthy
+        image: nginx:1.27
+        ports:
+            - "8080:80" # host:container
+volumes:
+    db-data: {}

@@ -1,0 +1,38 @@
+apiVersion: v1
+# Source: shop/templates/serviceaccount.yaml
+kind: ServiceAccount
+metadata:
+    name: shop-api
+    namespace: shop
+automountServiceAccountToken: false
+---
+apiVersion: v1
+# Source: shop/templates/service.yaml
+#
+kind: Service
+metadata:
+    name: shop-api
+    namespace: shop
+spec:
+    ports:
+        - name: http
+          port: 80
+          targetPort: http # named container port
+    selector:
+        app: shop-api
+    type: ClusterIP
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+    name: shop-api
+    namespace: shop
+data:
+    app.mode: production
+    # multi-line values must stay untouched
+    nginx.conf: |
+        server {
+          listen 8080;
+          # not a YAML comment
+          location / { return 200; }
+        }

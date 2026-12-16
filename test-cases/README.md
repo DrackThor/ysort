@@ -7,6 +7,8 @@ Real-world YAML samples used for integration tests.
 - **`inputs/`** – Sample YAML files (e.g. SUSE NeuVector Kubernetes CRDs). These are sorted by the test to verify the sorter handles real-world structure.
 - **`expected/`** – (Optional) Canonical sorted output for each input. Generated with `go run ./scripts/gen_expected.go` or by running the CLI. Tests can optionally diff against these.
 
+Files named `k8s-*` are sorted in Kubernetes mode (`-k`); all others use the default alphabetical order.
+
 ## Inputs
 
 ### NeuVector CRDs
@@ -26,11 +28,19 @@ Real-world YAML samples used for integration tests.
 | `k8s-deployment.yaml` | Deployment with replicas, strategy, template, containers, probes |
 | `k8s-ingress.yaml` | Ingress with rules, paths, TLS |
 | `k8s-job.yaml` | Batch Job with backoff, template, command |
+| `k8s-multi-document.yaml` | Helm-style stream with ServiceAccount, Service and ConfigMap, `# Source:` comments, block scalar |
 | `k8s-namespace.yaml` | Namespace with labels and annotations |
 | `k8s-pod.yaml` | Pod with containers, resources, tolerations |
 | `k8s-pvc.yaml` | PersistentVolumeClaim with accessModes, resources, storageClass |
+| `k8s-rbac.yaml` | ClusterRole and ClusterRoleBinding, root keys outside the fixed order (`rules`, `roleRef`, `subjects`) |
 | `k8s-secret.yaml` | Secret with `data` and `stringData` |
 | `k8s-service.yaml` | Service with selector, multiple ports |
+
+### Other
+
+| File | Description |
+|------|-------------|
+| `docker-compose.yaml` | Docker Compose stack with comments, folded scalar, flow-style list |
 
 ## Running tests
 

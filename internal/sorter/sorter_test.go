@@ -235,3 +235,172 @@ func TestSortYAML_PreservesMultilineCommentBlockWithBlankLines(t *testing.T) {
 		t.Fatalf("sort should remain idempotent with comment blocks")
 	}
 }
+
+func TestSortYAML_MultiDocument(t *testing.T) {
+	tests := []struct {
+		name     string
+		input    string
+		opts     Options
+		expected string
+		wantErr  bool
+	}{
+		{
+			name:     "sorts and keeps every document in order",
+			input:    "b: 1\na: 2\n---\nd: 1\nc: 2\n---\nf: 1\ne: 2\n",
+			expected: "a: 2\nb: 1\n---\nc: 2\nd: 1\n---\ne: 2\nf: 1\n",
+		},
+		{
+			name:     "applies K8s root order to every document",
+			input:    "kind: A\napiVersion: v1\n---\ndata: {}\nmetadata: {}\nkind: B\napiVersion: v1\n",
+			opts:     Options{K8sRoot: true},
+			expected: "apiVersion: v1\nkind: A\n---\napiVersion: v1\nkind: B\nmetadata: {}\ndata: {}\n",
+		},
+		{
+			name:     "keeps comments with their key in later documents",
+			input:    "b: 1\na: 2\n---\nd: 1\n# about c\nc: 2\n",
+			expected: "a: 2\nb: 1\n---\n# about c\nc: 2\nd: 1\n",
+		},
+		{
+			name:     "does not copy a comment below the separator to the previous document",
+			input:    "a: 1\n---\n# Source: b.yaml\n\nc: 2\n",
+			expected: "a: 1\n---\n# Source: b.yaml\n#\nc: 2\n",
+		},
+		{
+			name:     "keeps a trailing comment above the separator",
+			input:    "a: 1\n# same\n---\n# same\n\nc: 2\n",
+			expected: "a: 1\n\n# same\n---\n# same\n#\nc: 2\n",
+		},
+		{
+			name:    "fails when a later document is invalid",
+			input:   "a: 1\n---\nb: [unclosed\n",
+			wantErr: true,
+		},
+		{
+			name:    "fails on empty input",
+			input:   "",
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := SortYAMLWithOptions([]byte(tt.input), tt.opts)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("SortYAMLWithOptions() error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if string(got) != tt.expected {
+				t.Errorf("got:\n%s\nwant:\n%s", got, tt.expected)
+			}
+		})
+	}
+}
+
+func TestSortYAML_DoesNotDuplicateListItemComments(t *testing.T) {
+	input := `rules:
+  # first rule
+  - verbs: ["get", "list"]
+    groups: [""]
+  # second rule
+  - verbs: [update]
+    groups: [apps]
+`
+	want := `rules:
+    # first rule
+    - groups: [""]
+      verbs: ["get", "list"]
+    # second rule
+    - groups: [apps]
+      verbs: [update]
+`
+	got, err := SortYAML([]byte(input))
+	if err != nil {
+		t.Fatalf("SortYAML() error = %v", err)
+	}
+	if string(got) != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestSortYAML_Anchors(t *testing.T) {
+	tests := []struct {
+		name    string
+		input   string
+		wantErr string
+	}{
+		{
+			name:  "alias before anchor in input",
+			input: "b: *x\na: &x 1\n",
+			// Already invalid in the input: the parser rejects it.
+			wantErr: "unknown anchor",
+		},
+		{
+			name:  "valid order after sorting",
+			input: "a: &x\n  k: 1\nc: *x\nb: *x\n",
+		},
+		{
+			name:    "alias moved before its anchor",
+			input:   "x-base: &base\n  k: 1\napp:\n  <<: *base\n",
+			wantErr: `alias "*base" (line 4)`,
+		},
+		{
+			name:    "alias would point to a redefined anchor",
+			input:   "a: &x 1\nz: *x\nb: &x 2\n",
+			wantErr: `alias "*x" (line 2)`,
+		},
+		{
+			name:    "checks later documents",
+			input:   "a: 1\n---\nb: &x 1\na: *x\n",
+			wantErr: `alias "*x" (line 4)`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := SortYAML([]byte(tt.input))
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("SortYAML() = %q, error = %v, want error containing %q", got, err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("SortYAML() error = %v", err)
+			}
+			if _, err := SortYAML(got); err != nil {
+				t.Errorf("output cannot be read again: %v", err)
+			}
+		})
+	}
+}
+
+func TestSortYAML_MergeKeys(t *testing.T) {
+	input := `.base: &base
+  k: 1
+app:
+  z: 1
+  # shared settings
+  <<: *base
+list:
+  - {b: 1, <<: *base}
+quoted:
+  "<<": text
+`
+	want := `.base: &base
+    k: 1
+app:
+    # shared settings
+    <<: *base
+    z: 1
+list:
+    - {<<: *base, b: 1}
+quoted:
+    "<<": text
+`
+	got, err := SortYAML([]byte(input))
+	if err != nil {
+		t.Fatalf("SortYAML() error = %v", err)
+	}
+	if string(got) != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}

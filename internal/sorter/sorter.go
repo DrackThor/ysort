@@ -1,7 +1,10 @@
 package sorter
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
+	"io"
 	"sort"
 	"strings"
 
@@ -35,27 +38,98 @@ func SortYAMLK8s(data []byte) ([]byte, error) {
 	return SortYAMLWithOptions(data, Options{K8sRoot: true})
 }
 
-// SortYAMLWithOptions sorts a YAML document using the given options (K8s root order,
-// and optional list sort keys from a config file).
+// SortYAMLWithOptions sorts every document in a YAML stream using the given options
+// (K8s root order, and optional list sort keys from a config file). Document order is kept.
 func SortYAMLWithOptions(data []byte, opts Options) ([]byte, error) {
-	var node yaml.Node
-	if err := yaml.Unmarshal(data, &node); err != nil {
-		return nil, fmt.Errorf("failed to unmarshal YAML: %w", err)
-	}
-
-	if node.Kind != yaml.DocumentNode || len(node.Content) == 0 {
-		return nil, fmt.Errorf("invalid YAML document")
-	}
-
-	root := node.Content[0]
-	normalizeLeadingComments(root, data)
-	sortNodeWithPath(root, nil, opts)
-
-	result, err := yaml.Marshal(&node)
+	docs, err := decodeDocuments(data)
 	if err != nil {
+		return nil, err
+	}
+	removeMisattachedFootComments(docs, data)
+
+	var buf bytes.Buffer
+	encoder := yaml.NewEncoder(&buf)
+	anchors := make(map[string]*yaml.Node)
+	for _, doc := range docs {
+		root := doc.Content[0]
+		normalizeLeadingComments(root, data)
+		sortNodeWithPath(root, nil, opts)
+		if err := checkAliases(root, anchors); err != nil {
+			return nil, err
+		}
+		if err := encoder.Encode(doc); err != nil {
+			return nil, fmt.Errorf("failed to marshal YAML: %w", err)
+		}
+	}
+	if err := encoder.Close(); err != nil {
 		return nil, fmt.Errorf("failed to marshal YAML: %w", err)
 	}
-	return result, nil
+	return buf.Bytes(), nil
+}
+
+// checkAliases walks the sorted tree in output order and fails if an alias would no
+// longer resolve to its original anchor. anchors maps each name to its latest definition.
+func checkAliases(node *yaml.Node, anchors map[string]*yaml.Node) error {
+	if node.Kind == yaml.AliasNode {
+		if anchors[node.Value] != node.Alias {
+			return fmt.Errorf(
+				"sorting would separate alias \"*%s\" (line %d) from its anchor \"&%s\" (line %d): "+
+					"rename the keys so the anchor sorts before the alias",
+				node.Value, node.Line, node.Value, node.Alias.Line)
+		}
+		return nil
+	}
+	if node.Anchor != "" {
+		anchors[node.Anchor] = node
+	}
+	for _, child := range node.Content {
+		if err := checkAliases(child, anchors); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func decodeDocuments(data []byte) ([]*yaml.Node, error) {
+	decoder := yaml.NewDecoder(bytes.NewReader(data))
+	var docs []*yaml.Node
+	for {
+		var node yaml.Node
+		err := decoder.Decode(&node)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, fmt.Errorf("failed to unmarshal YAML: %w", err)
+		}
+		if node.Kind != yaml.DocumentNode || len(node.Content) == 0 {
+			return nil, fmt.Errorf("invalid YAML document")
+		}
+		docs = append(docs, &node)
+	}
+	if len(docs) == 0 {
+		return nil, fmt.Errorf("invalid YAML document")
+	}
+	return docs, nil
+}
+
+// removeMisattachedFootComments drops foot comments that yaml.v3 takes from below the
+// next "---". normalizeLeadingComments attaches them to the next document instead.
+func removeMisattachedFootComments(docs []*yaml.Node, data []byte) {
+	lines := strings.Split(string(data), "\n")
+	for i := 0; i < len(docs)-1; i++ {
+		foot := docs[i].FootComment
+		next := docs[i+1]
+		root := next.Content[0]
+		if foot == "" || len(root.Content) == 0 {
+			continue
+		}
+		aboveSeparator := extractLeadingCommentBlock(lines, next.Line)
+		belowSeparator := extractLeadingCommentBlock(lines, root.Line)
+		if strings.HasPrefix(belowSeparator, foot) && !strings.Contains(aboveSeparator, foot) {
+			docs[i].FootComment = ""
+		}
+	}
 }
 
 // sortNodeWithPath recursively sorts the tree. path is the dot-separated path from
@@ -78,6 +152,9 @@ func sortMappingNodeWithPath(node *yaml.Node, path []string, opts Options) {
 	}
 	kvPairs := extractKeyValuePairs(node)
 	for _, p := range kvPairs {
+		if p.key.Tag == "!!merge" {
+			p.key.Tag = "" // yaml.v3 would otherwise write "!!merge <<"
+		}
 		sortNodeWithPath(p.value, append(path, p.key.Value), opts)
 	}
 	// Root mapping and K8s mode: use fixed key order; otherwise alphabetical
@@ -181,33 +258,35 @@ func rebuildMappingContent(node *yaml.Node, pairs []kvPair) {
 // comment block.
 func normalizeLeadingComments(node *yaml.Node, data []byte) {
 	lines := strings.Split(string(data), "\n")
-	normalizeNodeLeadingComments(node, lines)
+	normalizeNodeLeadingComments(node, lines, make(map[int]bool))
 }
 
-func normalizeNodeLeadingComments(node *yaml.Node, lines []string) {
+// claimed holds source lines whose leading comment already has an owner. Nodes can share
+// a line (a list item and its first key), so only the outermost one gets the comment.
+func normalizeNodeLeadingComments(node *yaml.Node, lines []string, claimed map[int]bool) {
 	if node == nil {
 		return
 	}
 
 	switch node.Kind {
 	case yaml.MappingNode:
-		normalizeMappingLeadingComments(node, lines)
+		normalizeMappingLeadingComments(node, lines, claimed)
 		for i := 1; i < len(node.Content); i += 2 {
-			normalizeNodeLeadingComments(node.Content[i], lines)
+			normalizeNodeLeadingComments(node.Content[i], lines, claimed)
 		}
 	case yaml.SequenceNode:
-		normalizeSequenceLeadingComments(node, lines)
+		normalizeSequenceLeadingComments(node, lines, claimed)
 		for _, item := range node.Content {
-			normalizeNodeLeadingComments(item, lines)
+			normalizeNodeLeadingComments(item, lines, claimed)
 		}
 	case yaml.DocumentNode:
 		for _, child := range node.Content {
-			normalizeNodeLeadingComments(child, lines)
+			normalizeNodeLeadingComments(child, lines, claimed)
 		}
 	}
 }
 
-func normalizeMappingLeadingComments(node *yaml.Node, lines []string) {
+func normalizeMappingLeadingComments(node *yaml.Node, lines []string, claimed map[int]bool) {
 	if node.Kind != yaml.MappingNode || len(node.Content)%2 != 0 {
 		return
 	}
@@ -215,7 +294,7 @@ func normalizeMappingLeadingComments(node *yaml.Node, lines []string) {
 	headComments := make([]string, 0, len(node.Content)/2)
 	for i := 0; i < len(node.Content); i += 2 {
 		key := node.Content[i]
-		head := extractLeadingCommentBlock(lines, key.Line)
+		head := claimLeadingCommentBlock(lines, key.Line, claimed)
 		headComments = append(headComments, head)
 		if head != "" {
 			key.HeadComment = head
@@ -232,14 +311,14 @@ func normalizeMappingLeadingComments(node *yaml.Node, lines []string) {
 	}
 }
 
-func normalizeSequenceLeadingComments(node *yaml.Node, lines []string) {
+func normalizeSequenceLeadingComments(node *yaml.Node, lines []string, claimed map[int]bool) {
 	if node.Kind != yaml.SequenceNode {
 		return
 	}
 
 	headComments := make([]string, 0, len(node.Content))
 	for _, item := range node.Content {
-		head := extractLeadingCommentBlock(lines, item.Line)
+		head := claimLeadingCommentBlock(lines, item.Line, claimed)
 		headComments = append(headComments, head)
 		if head != "" {
 			item.HeadComment = head
@@ -252,6 +331,14 @@ func normalizeSequenceLeadingComments(node *yaml.Node, lines []string) {
 		}
 		node.Content[i].FootComment = ""
 	}
+}
+
+func claimLeadingCommentBlock(lines []string, line int, claimed map[int]bool) string {
+	if claimed[line] {
+		return ""
+	}
+	claimed[line] = true
+	return extractLeadingCommentBlock(lines, line)
 }
 
 func extractLeadingCommentBlock(lines []string, line int) string {
