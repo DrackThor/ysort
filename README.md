@@ -150,6 +150,69 @@ When keys or list items move due to sorting, their comments move with them.
 
 See [EXAMPLES.md](EXAMPLES.md) for comment-preservation examples.
 
+### IDE integration (external command)
+
+Run `ysort` on the open file from your IDE, without a plugin.
+The examples use `-k` for Kubernetes manifests; drop it for plain alphabetical order.
+
+If the IDE cannot find `ysort`, use the absolute path printed by `which ysort`.
+
+#### JetBrains IDEs (IntelliJ IDEA, GoLand, PyCharm, …)
+
+1. Open **Settings | Tools | External Tools** and click **Add**.
+2. Fill in the dialog:
+
+   | Field             | Value                                                   |
+   |-------------------|---------------------------------------------------------|
+   | Name              | `ysort`                                                 |
+   | Program           | Absolute path to `ysort`, e.g. `/usr/local/bin/ysort`   |
+   | Arguments         | `-k -i "$FilePath$"`                                    |
+   | Working directory | `$FileDir$`                                             |
+
+3. Under **Advanced Options**, enable **Synchronize files after execution** so the editor reloads the sorted file.
+
+Save the file, then run the tool in one of these ways:
+
+- **Menu:** **Tools | External Tools | ysort**
+- **Right-click:** the file in the Project tool window, then **External Tools | ysort**
+- **Shortcut:** assign one in **Settings | Keymap**, under **External Tools**
+
+#### VS Code
+
+1. Run **Tasks: Open User Tasks** from the Command Palette and add the task (available in all workspaces):
+
+   ```json
+   {
+     "version": "2.0.0",
+     "tasks": [
+       {
+         "label": "ysort",
+         "type": "process",
+         "command": "ysort",
+         "args": ["-k", "-i", "${file}"],
+         "presentation": { "reveal": "silent" },
+         "problemMatcher": []
+       }
+     ]
+   }
+   ```
+
+2. Optionally run **Preferences: Open Keyboard Shortcuts (JSON)** and bind a key to it:
+
+   ```json
+   [
+     {
+       "key": "ctrl+alt+y",
+       "command": "workbench.action.tasks.runTask",
+       "args": "ysort",
+       "when": "editorLangId == yaml"
+     }
+   ]
+   ```
+
+Save the file, then press the shortcut or run **Tasks: Run Task** and pick `ysort`.
+VS Code cannot add tasks to the right-click menu without an extension.
+
 ### Anchors and aliases
 
 An alias (`*base`) must come after its anchor (`&base`).
