@@ -7,6 +7,8 @@ Real-world YAML samples used for integration tests.
 - **`inputs/`** – Sample YAML files (e.g. SUSE NeuVector Kubernetes CRDs). These are sorted by the test to verify the sorter handles real-world structure.
 - **`expected/`** – (Optional) Canonical sorted output for each input. Generated with `go run ./scripts/gen_expected.go` or by running the CLI. Tests can optionally diff against these.
 
+Files named `k8s-*` are sorted in Kubernetes mode (`-k`); all others use the default alphabetical order.
+
 ## Inputs
 
 ### NeuVector CRDs

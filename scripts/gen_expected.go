@@ -1,5 +1,6 @@
 // gen_expected reads each YAML file in test-cases/inputs/ and writes
-// sorted output to test-cases/expected/. Run from repo root:
+// sorted output to test-cases/expected/. Files named k8s-* are sorted in
+// Kubernetes mode (-k). Run from repo root:
 //
 //	go run ./scripts/gen_expected.go
 package main
@@ -8,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/drackthor/ysort/internal/sorter"
 )
@@ -43,7 +45,8 @@ func main() {
 			continue
 		}
 
-		sorted, err := sorter.SortYAML(data)
+		opts := sorter.Options{K8sRoot: strings.HasPrefix(e.Name(), "k8s-")}
+		sorted, err := sorter.SortYAMLWithOptions(data, opts)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "sort %s: %v\n", path, err)
 			continue

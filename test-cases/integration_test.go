@@ -3,6 +3,7 @@ package testcases_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/drackthor/ysort/internal/sorter"
@@ -11,6 +12,7 @@ import (
 
 // TestRealWorldInputs runs the sorter on all YAML files in test-cases/inputs/
 // and verifies: no error, valid YAML output, and round-trip equality.
+// Files named k8s-* are sorted in Kubernetes mode (-k).
 func TestRealWorldInputs(t *testing.T) {
 	inputsDir := "inputs"
 	entries, err := os.ReadDir(inputsDir)
@@ -28,6 +30,7 @@ func TestRealWorldInputs(t *testing.T) {
 		}
 
 		name := e.Name()
+		opts := sorter.Options{K8sRoot: strings.HasPrefix(name, "k8s-")}
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(inputsDir, name)
 			data, err := os.ReadFile(path)
@@ -35,9 +38,9 @@ func TestRealWorldInputs(t *testing.T) {
 				t.Fatalf("read file: %v", err)
 			}
 
-			sorted, err := sorter.SortYAML(data)
+			sorted, err := sorter.SortYAMLWithOptions(data, opts)
 			if err != nil {
-				t.Fatalf("SortYAML: %v", err)
+				t.Fatalf("SortYAMLWithOptions: %v", err)
 			}
 
 			// Output must be valid YAML
@@ -47,9 +50,9 @@ func TestRealWorldInputs(t *testing.T) {
 			}
 
 			// Round-trip: sorting again should be idempotent (same bytes)
-			again, err := sorter.SortYAML(sorted)
+			again, err := sorter.SortYAMLWithOptions(sorted, opts)
 			if err != nil {
-				t.Fatalf("second SortYAML: %v", err)
+				t.Fatalf("second SortYAMLWithOptions: %v", err)
 			}
 			if string(again) != string(sorted) {
 				t.Error("sort is not idempotent: second sort produced different output")
