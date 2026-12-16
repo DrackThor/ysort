@@ -372,3 +372,35 @@ func TestSortYAML_Anchors(t *testing.T) {
 		})
 	}
 }
+
+func TestSortYAML_MergeKeys(t *testing.T) {
+	input := `.base: &base
+  k: 1
+app:
+  z: 1
+  # shared settings
+  <<: *base
+list:
+  - {b: 1, <<: *base}
+quoted:
+  "<<": text
+`
+	want := `.base: &base
+    k: 1
+app:
+    # shared settings
+    <<: *base
+    z: 1
+list:
+    - {<<: *base, b: 1}
+quoted:
+    "<<": text
+`
+	got, err := SortYAML([]byte(input))
+	if err != nil {
+		t.Fatalf("SortYAML() error = %v", err)
+	}
+	if string(got) != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}

@@ -152,6 +152,9 @@ func sortMappingNodeWithPath(node *yaml.Node, path []string, opts Options) {
 	}
 	kvPairs := extractKeyValuePairs(node)
 	for _, p := range kvPairs {
+		if p.key.Tag == "!!merge" {
+			p.key.Tag = "" // yaml.v3 would otherwise write "!!merge <<"
+		}
 		sortNodeWithPath(p.value, append(path, p.key.Value), opts)
 	}
 	// Root mapping and K8s mode: use fixed key order; otherwise alphabetical
