@@ -346,6 +346,9 @@ func extractLeadingCommentBlock(lines []string, line int) string {
 		return ""
 	}
 
+	// Stop at deeper indentation so content of a preceding block scalar or
+	// a trailing nested comment is not copied onto the current node.
+	indent := len(lines[line-1]) - len(strings.TrimLeft(lines[line-1], " \t"))
 	collected := make([]string, 0)
 	hasComment := false
 	for i := line - 2; i >= 0; i-- {
@@ -357,6 +360,9 @@ func extractLeadingCommentBlock(lines []string, line int) string {
 		}
 
 		leftTrimmed := strings.TrimLeft(current, " \t")
+		if len(current)-len(leftTrimmed) > indent {
+			break
+		}
 		if strings.HasPrefix(leftTrimmed, "#") {
 			collected = append(collected, leftTrimmed)
 			hasComment = true
