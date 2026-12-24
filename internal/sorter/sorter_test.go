@@ -404,3 +404,55 @@ quoted:
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
 }
+
+func TestSortYAML_DoesNotPromoteIndentedContentToLeadingComment(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  string
+		opts  Options
+	}{
+		{
+			name:  "literal block scalar content",
+			input: "z: |\n  # part of text\na: 1\n",
+			want:  "a: 1\nz: |\n    # part of text\n",
+		},
+		{
+			name:  "folded block scalar content",
+			input: "z: >\n  example\n  # part of folded text\na: 1\n",
+			want:  "a: 1\nz: >\n    example # part of folded text\n\n",
+		},
+		{
+			name:  "nested trailing comment",
+			input: "z:\n  x: 1\n  # nested comment\na: 2\n",
+			want:  "a: 2\nz:\n    x: 1\n    # nested comment\n",
+		},
+		{
+			name:  "real sibling comment after block scalar",
+			input: "z: |\n  # part of text\n# about a\na: 1\n",
+			want:  "# about a\na: 1\nz: |\n    # part of text\n",
+		},
+		{
+			name:  "configured list sorting after block scalar",
+			input: "items:\n  - name: z\n    script: |\n      # script body\n  - name: a\n    script: echo hi\n",
+			want:  "items:\n    - name: a\n      script: echo hi\n    - name: z\n      script: |\n        # script body\n",
+			opts:  Options{ListSortKeys: map[string]string{"items": "name"}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := SortYAMLWithOptions([]byte(tt.input), tt.opts)
+			if err != nil {
+				t.Fatalf("SortYAML() error = %v", err)
+			}
+			if string(got) != tt.want {
+				t.Errorf("got:\n%s\nwant:\n%s", got, tt.want)
+			}
+			again, err := SortYAMLWithOptions(got, tt.opts)
+			if err != nil || string(again) != string(got) {
+				t.Errorf("second sort = %q, error = %v, want unchanged output", again, err)
+			}
+		})
+	}
+}
